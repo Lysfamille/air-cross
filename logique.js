@@ -2,7 +2,7 @@
    Aucun affichage ici : ce fichier est vérifié par tests/logique.test.js */
 (function (racine) {
   "use strict";
-  const SCHEMA = 4;
+  const SCHEMA = 5;
   const ORANGE_JOURS = 60, ORANGE_KM = 1000, RAPPEL_JOURS = 30;
 
   // ---------- Dates (toujours au format AAAA-MM-JJ) ----------
@@ -288,6 +288,39 @@
     return { ...d, usage: "normal", carnet, echeances };
   }
 
+  /* Format 5 : travaux du 13/04/2026 confirmés par la fiche de préparation du garage. */
+  const TRAVAUX = [
+    ["Vidange et filtre à huile", /vidange/], ["courroie de distribution", /distribution/], ["courroie d’accessoires", /accessoires/],
+    ["bougies", /bougie/], ["filtre à air", /filtre a air/], ["filtre d’habitacle", /habitacle|pollen/], ["pneus", /pneu/],
+    ["équilibrage", /equilibrage/], ["batterie", /batterie/], ["essuie-glaces", /essuie/]
+  ];
+  function versFormat5(d) {
+    const JOUR_TRAVAUX = "2026-04-13", FREIN = "Liquide de frein : à confirmer avec SAVRA.";
+    const LIENS = ["vidange", "distribution", "accessoires", "bougies", "air", "habitacle", "pneus", "batterie"];
+    const complet = TRAVAUX.map(t => t[0]).join(", ");
+    const TITRES_CONNUS = ["courroie de distribution, pneus, filtre a pollen, filtre a air", "vidange, courroie de distribution, pneus, filtre a pollen, filtre a air"];
+    const carnet = [...d.carnet];
+    let i = carnet.findIndex(e => e.date === JOUR_TRAVAUX && e.echeances.includes("distribution"));
+    if (i < 0) i = carnet.findIndex(e => e.date === JOUR_TRAVAUX);
+    if (i < 0) i = carnet.push({ id: "h3", date: JOUR_TRAVAUX, km: 24643, titre: "", garage: "", prix: null, notes: "", echeances: [] }) - 1;
+    const e = carnet[i], t = sansAccent(e.titre.trim());
+    const manquants = TRAVAUX.filter(x => !x[1].test(t)).map(x => x[0]);
+    carnet[i] = { ...e,
+      km: e.km == null ? 24643 : e.km,
+      // Un titre réécrit à la main est gardé : on y ajoute seulement ce qui manque.
+      titre: !t || TITRES_CONNUS.includes(t) ? complet : [e.titre, ...manquants].join(", "),
+      garage: /savra/i.test(e.garage) ? e.garage : "SAVRA",
+      notes: [e.notes.replace(/une ligne de la facture à déchiffrer\s*\.?/i, "").trim(), e.notes.includes(FREIN) ? "" : FREIN].filter(Boolean).join("\n"),
+      echeances: [...new Set([...e.echeances, ...LIENS])] };
+    const echeances = d.echeances.map(x => {
+      if (x.id === "accessoires") return { ...x, intervalles: double(inter(72, 100000), inter(72, 100000)) };
+      if (x.id === "liquide" && !(x.base && x.base.date > JOUR_TRAVAUX))
+        return { ...x, base: { date: JOUR_TRAVAUX, km: 24643, note: "Remplacement du 13/04/2026 à confirmer avec SAVRA." } };
+      return x;
+    });
+    return { ...d, carnet, echeances, pense: d.pense.filter(p => sansAccent(p.texte.trim()) !== "batterie : a tester") };
+  }
+
   /* Remet des données (téléphone ou sauvegarde) en ordre, sans jamais jeter une ligne.
      C'est ici que de futures versions ajouteront leurs conversions de schéma. */
   function normaliser(brut) {
@@ -328,7 +361,9 @@
     };
     const v2 = brut.schema < 2 ? versFormat2(propre) : propre;
     const v3 = brut.schema < 3 ? versFormat3(v2) : v2;
-    return brut.schema < 4 ? versFormat4(v3) : v3;
+    const v4 = brut.schema < 4 ? versFormat4(v3) : v3;
+    // Copie complète : les données ne partagent jamais les listes de référence ci-dessus.
+    return brut.schema < 5 ? JSON.parse(JSON.stringify(versFormat5(v4))) : v4;
   }
   const exporter = (donnees) => JSON.stringify({ application: "carnet-de-ma-c3", ...donnees }, null, 2);
   /* Renvoie { donnees, papiers } ; papiers est absent des anciennes sauvegardes. */

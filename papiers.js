@@ -11,18 +11,24 @@
 
   const DEPART = [
     { id: "doc-ct", titre: "Contrôle technique du 15/04/2026", type: TYPES[0], date: "2026-04-15", note: "", intervention: "h4", pages: [] },
-    { id: "doc-plan", titre: "Plan d’entretien Citroën", type: TYPES[1], date: null, note: "", intervention: null, pages: [] }
+    { id: "doc-plan", titre: "Plan d’entretien Citroën", type: TYPES[1], date: null, note: "", intervention: null, pages: [] },
+    { id: "doc-spoticar", titre: "Fiche Spoticar SAVRA", type: TYPES[3], date: null, note: "", intervention: "h3", pages: [] }
   ];
 
   // ---------- Base de données ----------
   let connexion = null;
   function ouvrir() {
     if (!connexion) connexion = new Promise((ok, ko) => {
-      const r = indexedDB.open(BASE, 1);
-      r.onupgradeneeded = () => { // première ouverture seulement
-        const docs = r.result.createObjectStore("documents", { keyPath: "id" });
-        r.result.createObjectStore("pages", { keyPath: "id" });
-        DEPART.forEach((d, i) => docs.put({ ...d, cree: i }));
+      const r = indexedDB.open(BASE, 2);
+      r.onupgradeneeded = e => {
+        if (e.oldVersion < 1) { // première ouverture
+          const docs = r.result.createObjectStore("documents", { keyPath: "id" });
+          r.result.createObjectStore("pages", { keyPath: "id" });
+          DEPART.forEach((d, i) => docs.put({ ...d, cree: i }));
+        } else if (e.oldVersion < 2) { // emplacement ajouté ensuite : les documents présents ne sont pas touchés
+          const docs = r.transaction.objectStore("documents"), deja = docs.get(DEPART[2].id);
+          deja.onsuccess = () => { if (!deja.result) docs.put({ ...DEPART[2], cree: 2 }); };
+        }
       };
       r.onsuccess = () => {
         const db = r.result;
