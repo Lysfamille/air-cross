@@ -47,6 +47,10 @@ h3 { font-size: 1.0625rem; line-height: 1.35; }
 .vert { color: var(--vert-t); background: var(--vert-f); }
 .orange { color: var(--orange-t); background: var(--orange-f); }
 .rouge { color: var(--alerte-t); background: var(--alerte-f); }
+.averifier { color: #fff; background: var(--rouge); }
+.puces { list-style: disc; padding-left: 1.3rem; }
+.puces li + li { margin-top: .3rem; }
+main a:not(.bouton) { color: var(--rouge); font-weight: 600; }
 .inconnu { color: var(--gris-t); background: var(--gris-f); }
 .limites { font-variant-numeric: tabular-nums; }
 .limites strong { font-weight: 650; }
@@ -113,8 +117,42 @@ fieldset { border: 0; margin: 1.25rem 0 0; padding: 0; min-width: 0; }
 .faute { color: var(--alerte-t); font-weight: 600; margin-top: 1rem; }
 .faute:empty { display: none; }
 dialog form > .actions, dialog > .actions { margin-top: 1.5rem; }
+/* Enregistrer et Annuler restent toujours visibles, même si le formulaire est long. */
+.pied { position: sticky; bottom: 0; z-index: 1; margin: 1.25rem -1rem 0; padding: .8rem 1rem calc(.8rem + env(safe-area-inset-bottom)); background: var(--carte); border-top: 1px solid var(--trait); }
+#fenetre { padding-bottom: 0; }
+.pied + .actions { padding-bottom: calc(1.25rem + env(safe-area-inset-bottom)); }
+.pied .faute { margin: 0 0 .7rem; }
 [hidden] { display: none !important; }
 
 #message { position: fixed; inset: auto 1rem calc(5.8rem + env(safe-area-inset-bottom)); max-width: 34rem; margin-inline: auto;
   background: var(--encre); color: #fff; border-radius: .9rem; padding: .9rem 1rem; z-index: 6; white-space: pre-line; }
 #message:empty { display: none; }
+
+/* Mes papiers */
+.sombre { background: var(--encre); }
+.papier { display: flex; gap: 1rem; align-items: center; }
+.papier > div { flex: 1; min-width: 0; }
+.vignette { flex: none; display: grid; place-items: center; width: 5.5rem; height: 6.5rem; padding: 0; border: 1px solid var(--trait); border-radius: .6rem; background: var(--gris-f); overflow: hidden; }
+button.vignette { cursor: pointer; }
+.vignette.vide { border: 2px dashed #9a857d; color: var(--gris-t); background: none; }
+.vignette img { width: 100%; height: 100%; object-fit: contain; }
+.vignette img[data-rot="90"] { transform: rotate(90deg); }
+.vignette img[data-rot="180"] { transform: rotate(180deg); }
+.vignette img[data-rot="270"] { transform: rotate(270deg); }
+.pages { list-style: none; margin: 0; padding: 0; }
+.pages li { display: flex; align-items: center; gap: .8rem; margin-bottom: .75rem; }
+.pages .actions { flex: 1; }
+fieldset > .actions { margin-top: .5rem; }
+#visionneuse { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border-radius: 0; background: #1d1514; color: #fff; overflow: hidden; }
+#visionneuse[open] { display: flex; flex-direction: column; }
+.barre { flex: none; display: flex; align-items: center; gap: .5rem; padding: .6rem .75rem; }
+.barre:first-child { padding-top: calc(.6rem + env(safe-area-inset-top)); }
+.barre p { flex: 1; min-width: 0; line-height: 1.3; }
+.barre p span { display: block; }
+.outils { flex-wrap: wrap; justify-content: center; padding-bottom: calc(.6rem + env(safe-area-inset-bottom)); }
+.outils .bouton { flex: 1 1 4rem; white-space: nowrap; }
+.outils [data-v="avant"], .outils [data-v="apres"] { flex-basis: 40%; }
+.bouton:disabled { opacity: .45; cursor: default; }
+.scene { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+.scene img { position: absolute; left: 50%; top: 50%; max-width: none; -webkit-touch-callout: none; pointer-events: none; }
+.attente { position: absolute; inset: 45% 1rem auto; text-align: center; pointer-events: none; }

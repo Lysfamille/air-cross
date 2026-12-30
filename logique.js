@@ -2,7 +2,7 @@
    Aucun affichage ici : ce fichier est vérifié par tests/logique.test.js */
 (function (racine) {
   "use strict";
-  const SCHEMA = 1;
+  const SCHEMA = 2;
   const ORANGE_JOURS = 60, ORANGE_KM = 1000, RAPPEL_JOURS = 30;
 
   // ---------- Dates (toujours au format AAAA-MM-JJ) ----------
@@ -43,7 +43,7 @@
   /* Dernière fois : la plus récente entre le carnet et la « dernière fois connue ».
      Comme c'est recalculé à chaque affichage, ajouter, modifier ou supprimer
      une intervention met toujours l'échéance à jour. */
-  function derniereFois(ech, carnet) {
+  function derniereFois(ech, carnet, voiture) {
     let trouve = null;
     for (const e of carnet) {
       if (!e.echeances.includes(ech.id) || !e.date) continue;
@@ -52,46 +52,57 @@
     const b = ech.base;
     if (b && (b.date || b.km != null) && (!trouve || (b.date && b.date > trouve.date)))
       return { date: b.date || null, km: b.km == null ? null : b.km, source: "base", note: b.note || "" };
-    return trouve ? { date: trouve.date, km: trouve.km == null ? null : trouve.km, source: "carnet", note: "" } : null;
+    if (trouve) return { date: trouve.date, km: trouve.km == null ? null : trouve.km, source: "carnet", note: "" };
+    // Pièce d'origine : on compte depuis la mise en circulation, à 0 km.
+    if (ech.origine && voiture && voiture.miseEnCirculation)
+      return { date: voiture.miseEnCirculation, km: 0, source: "origine", note: "" };
+    return null;
   }
 
+  // Intervalle en vigueur : celui du réglage normal / sévérisé s'il existe, sinon celui de l'échéance.
+  const intervalle = (ech, usage) => (ech.intervalles && ech.intervalles[usage]) || { mois: ech.mois, tousKm: ech.tousKm };
+
   function calculer(ech, donnees, jour) {
-    let date = null, km = null, derniere = null;
+    let date = null, km = null, derniere = null, prevu = null, aVerifier = false;
+    const { mois, tousKm } = intervalle(ech, donnees.usage);
     const manque = [];
     if (ech.mode === "fixe") {
       date = ech.date || null;
       km = ech.km == null ? null : ech.km;
       if (!date && km == null) manque.push("date ou kilométrage");
     } else {
-      derniere = derniereFois(ech, donnees.carnet);
-      if (!derniere) manque.push("dernière intervention");
-      if (!ech.mois && !ech.tousKm) manque.push("intervalle");
-      if (derniere && ech.mois) {
+      derniere = derniereFois(ech, donnees.carnet, donnees.voiture);
+      aVerifier = !derniere && ech.sansTrace === true;
+      if (aVerifier && ech.prevuMois && donnees.voiture.miseEnCirculation) prevu = ajouterMois(donnees.voiture.miseEnCirculation, ech.prevuMois);
+      if (!derniere && !aVerifier) manque.push("dernière intervention");
+      if (!mois && !tousKm && !aVerifier) manque.push("intervalle");
+      if (derniere && mois) {
         if (derniere.date) {
-          date = ajouterMois(derniere.date, ech.mois);
+          date = ajouterMois(derniere.date, mois);
           if (ech.veille) date = ajouterJours(date, -1);
         } else manque.push("date de la dernière intervention");
       }
-      if (derniere && ech.tousKm) {
-        if (derniere.km != null) km = derniere.km + ech.tousKm;
+      if (derniere && tousKm) {
+        if (derniere.km != null) km = derniere.km + tousKm;
         else manque.push("kilométrage de la dernière intervention");
       }
     }
     const jours = date ? joursEntre(jour, date) : null;
     const resteKm = km != null ? km - donnees.km.valeur : null;
     let statut = "vert";
-    if (date === null && km === null) statut = "inconnu";
+    if (aVerifier) statut = "averifier";
+    else if (date === null && km === null) statut = "inconnu";
     else if ((jours !== null && jours < 0) || (resteKm !== null && resteKm <= 0)) statut = "rouge";
     else if ((jours !== null && jours <= ORANGE_JOURS) || (resteKm !== null && resteKm <= ORANGE_KM)) statut = "orange";
     // Urgence commune aux dates et aux km : 1 = seuil orange. Le plus petit passe devant.
-    const urgence = statut === "inconnu" ? Infinity : Math.min(
+    const urgence = statut === "inconnu" || aVerifier ? Infinity : Math.min(
       jours === null ? Infinity : jours / ORANGE_JOURS,
       resteKm === null ? Infinity : resteKm / ORANGE_KM);
-    return { ech, date, km, derniere, manque, jours, resteKm, statut, urgence };
+    return { ech, date, km, mois, tousKm, derniere, prevu, manque, jours, resteKm, statut, urgence };
   }
 
   function toutesEcheances(donnees, jour) {
-    const rang = { rouge: 0, orange: 1, vert: 2, inconnu: 3 };
+    const rang = { rouge: 0, averifier: 1, orange: 2, vert: 3, inconnu: 4 };
     return donnees.echeances.map(e => calculer(e, donnees, jour))
       .sort((a, b) => rang[a.statut] - rang[b.statut] || (a.urgence === b.urgence ? 0 : a.urgence - b.urgence));
   }
@@ -99,10 +110,15 @@
   // Propose (sans imposer) les échéances concernées d'après le texte de l'intervention.
   const sansAccent = t => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const REGLES = {
-    vidange: t => /vidange/.test(t),
+    vidange: t => /\brevision\b/.test(t) || (/vidange/.test(t) && !/vidange (du |de la |de )?(liquide|boite|circuit)/.test(t)),
     ct: t => /controle technique/.test(t) && !/defavorable|contre-?\s?visite/.test(t),
     distribution: t => /distribution/.test(t) && !/controle/.test(t),
-    filtres: t => /filtres?\b.*(\bair\b|pollen|habitacle)/.test(t),
+    habitacle: t => /filtres?\b.*(pollen|habitacle)/.test(t),
+    air: t => /filtres?\b.*\bair\b/.test(t),
+    bougies: t => /bougies?/.test(t) && !/controle/.test(t),
+    accessoires: t => /courroies? .*accessoires?/.test(t) && !/controle/.test(t),
+    refroidissement: t => /liquide de refroidissement/.test(t) && !/\bph\b|controle|niveau|appoint/.test(t),
+    ph: t => /\bph\b/.test(t),
     pneus: t => /pneu/.test(t) && !/pression|gonfl|permut|crevaison|repar/.test(t),
     freins: t => /plaquette|disques? de frein|\bfreins\b/.test(t),
     batterie: t => /batterie/.test(t) && !/test|controle/.test(t),
@@ -174,7 +190,55 @@
   const nombre = v => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
   const dateOuNull = v => dateValide(v) ? v : null;
   const nouvelId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const lireIntervalle = v => ({ mois: nombre(v && v.mois), tousKm: nombre(v && v.tousKm) });
   const objet = v => v && typeof v === "object" && !Array.isArray(v);
+
+  // ---------- Plan d'entretien officiel Citroën (format 2) ----------
+  const inter = (mois, tousKm) => ({ mois, tousKm });
+  const double = (normal, severise) => ({ normal, severise });
+  const NOTE_COURROIE = "Courroie seule ou kit complet : à confirmer avec Citroën, kit prévu aux 12 ans de la voiture, soit le 30/12/2031.";
+  const NOTE_HUILE = "Vérifier que l’huile utilisée est bien une 5W30 FPW9.55535/03";
+  const PLAN = [
+    { id: "vidange", nom: "Révision, vidange et contrôle de la courroie", intervalles: double(inter(12, 20000), inter(12, 15000)) },
+    { id: "habitacle", nom: "Filtre d’habitacle (pollen)", intervalles: double(inter(24, 20000), inter(12, 15000)) },
+    { id: "air", nom: "Filtre à air", intervalles: double(inter(48, 40000), inter(48, 30000)) },
+    { id: "refroidissement", nom: "Liquide de refroidissement", intervalles: double(inter(120, 180000), inter(120, 165000)), origine: true },
+    { id: "accessoires", nom: "Courroie d’accessoires", sansTrace: true, prevuMois: 72 },
+    { id: "bougies", nom: "Bougies", intervalles: double(inter(48, 40000), inter(48, 30000)), sansTrace: true, prevuMois: 48 },
+    { id: "liquide", nom: "Liquide de frein", intervalles: double(inter(24, null), inter(24, null)), sansTrace: true },
+    { id: "ph", nom: "Contrôle du pH du liquide de refroidissement", mois: 12, sansTrace: true, prevuMois: 48 }
+  ];
+  /* Passe des données du format 1 au format 2 : change les intervalles, garde toutes les saisies. */
+  function versFormat2(d) {
+    const vide = { mode: "repete", mois: null, tousKm: null, date: null, km: null, base: null, note: "", veille: false };
+    const NOMS_AVANT = ["Vidange et contrôle de la courroie"];
+    const filtres = d.echeances.find(e => e.id === "filtres");
+    const echeances = d.echeances.filter(e => e.id !== "filtres");
+    for (const p of PLAN) {
+      const i = echeances.findIndex(e => e.id === p.id);
+      if (i < 0) {
+        const reprise = filtres && (p.id === "habitacle" || p.id === "air") ? { base: filtres.base, note: filtres.note } : {};
+        echeances.push({ ...vide, ...p, ...reprise });
+      } else {
+        const e = echeances[i];
+        echeances[i] = { ...e, ...p, nom: NOMS_AVANT.includes(e.nom) ? p.nom : e.nom };
+      }
+    }
+    const courroie = echeances.find(e => e.id === "distribution");
+    if (courroie) courroie.note = [courroie.note, NOTE_COURROIE].filter(Boolean).join("\n");
+    // « Filtres à air et à pollen » devient deux échéances : les interventions liées suivent.
+    const carnet = d.carnet.map(e => {
+      if (!e.echeances.includes("filtres")) return e;
+      const cites = proposer(e.titre, echeances).filter(x => x === "air" || x === "habitacle");
+      return { ...e, echeances: [...e.echeances.filter(x => x !== "filtres"), ...(cites.length ? cites : ["habitacle", "air"])] };
+    });
+    // La note sur l'huile est remplacée, sauf si elle a été réglée ou réécrite : on ajoute alors la nouvelle.
+    const pense = [...d.pense];
+    const n = pense.findIndex(p => p.id === "p4" && !p.regle && p.texte === "Demander la référence et la norme de l’huile utilisée");
+    if (n >= 0) pense[n] = { ...pense[n], type: "À vérifier", texte: NOTE_HUILE };
+    else pense.push({ id: "p-huile", type: "À vérifier", texte: NOTE_HUILE, date: null, groupe: "Révision, début avril 2027", regle: false });
+    return { ...d, usage: "severise", echeances, carnet, pense, voiture: { ...d.voiture, huile: d.voiture.huile || "5W30, norme FPW9.55535/03" } };
+  }
 
   /* Remet des données (téléphone ou sauvegarde) en ordre, sans jamais jeter une ligne.
      C'est ici que de futures versions ajouteront leurs conversions de schéma. */
@@ -188,17 +252,19 @@
       if (!liste.every(objet)) throw new Error("Le fichier est abîmé : certaines lignes sont illisibles.");
     if (!brut.carnet.every(e => dateValide(e.date))) throw new Error("Le fichier est abîmé : une intervention n’a pas de date valable.");
     const v = objet(brut.voiture) ? brut.voiture : {};
-    return {
+    const propre = {
       ...brut,
+      usage: brut.usage === "normal" ? "normal" : "severise",
       schema: SCHEMA,
       creeLe: dateOuNull(brut.creeLe),
       derniereSauvegarde: dateOuNull(brut.derniereSauvegarde),
       rappelReporteAu: dateOuNull(brut.rappelReporteAu),
+      kmReporteAu: dateOuNull(brut.kmReporteAu),
       kmDemande: brut.kmDemande === true,
       km: { valeur: brut.km.valeur, date: dateOuNull(brut.km.date) },
       voiture: { ...v,
         modele: texte(v.modele), version: texte(v.version), norme: texte(v.norme), energie: texte(v.energie),
-        couleur: texte(v.couleur), puissance: texte(v.puissance),
+        couleur: texte(v.couleur), puissance: texte(v.puissance), huile: texte(v.huile),
         miseEnCirculation: dateOuNull(v.miseEnCirculation), achat: dateOuNull(v.achat), garantie: dateOuNull(v.garantie) },
       carnet: brut.carnet.map(e => ({ ...e, id: texte(e.id) || nouvelId(), km: nombre(e.km), titre: texte(e.titre),
         garage: texte(e.garage), prix: nombre(e.prix), notes: texte(e.notes),
@@ -206,30 +272,39 @@
       echeances: brut.echeances.map(e => ({ ...e, id: texte(e.id) || nouvelId(), nom: texte(e.nom),
         mode: e.mode === "fixe" ? "fixe" : "repete", mois: nombre(e.mois), tousKm: nombre(e.tousKm),
         date: dateOuNull(e.date), km: nombre(e.km), note: texte(e.note), veille: e.veille === true,
+        ...(objet(e.intervalles) ? { intervalles: { normal: lireIntervalle(e.intervalles.normal), severise: lireIntervalle(e.intervalles.severise) } } : {}),
         base: objet(e.base) ? { date: dateOuNull(e.base.date), km: nombre(e.base.km), note: texte(e.base.note) } : null })),
       pense: brut.pense.map(p => ({ ...p, id: texte(p.id) || nouvelId(), type: texte(p.type), texte: texte(p.texte),
         date: dateOuNull(p.date), groupe: texte(p.groupe), regle: p.regle === true }))
     };
+    return brut.schema < 2 ? versFormat2(propre) : propre;
   }
   const exporter = (donnees) => JSON.stringify({ application: "carnet-de-ma-c3", ...donnees }, null, 2);
-  function importer(contenu) {
+  /* Renvoie { donnees, papiers } ; papiers est absent des anciennes sauvegardes. */
+  function lireSauvegarde(contenu) {
     let brut;
     try { brut = JSON.parse(String(contenu).replace(/^\uFEFF/, "")); }
     catch (e) { throw new Error("Ce fichier n’est pas lisible. Choisir un fichier « carnet-c3-sauvegarde… »."); }
     if (!objet(brut) || brut.application !== "carnet-de-ma-c3") throw new Error("Ce fichier n’est pas une sauvegarde du Carnet de ma C3.");
-    const propre = normaliser(brut);
-    delete propre.application;
-    return propre;
+    const { application, papiers, ...reste } = brut;
+    return { donnees: normaliser(reste), papiers };
   }
+  const importer = contenu => lireSauvegarde(contenu).donnees;
   function rappelSauvegarde(donnees, jour) {
     if (donnees.rappelReporteAu && jour < donnees.rappelReporteAu) return false;
     const reference = donnees.derniereSauvegarde || donnees.creeLe;
     return !reference || joursEntre(reference, jour) >= RAPPEL_JOURS;
   }
 
+  // Une fois par mois après le dernier relevé, sauf si « Plus tard » a repoussé la question.
+  function rappelKm(donnees, jour) {
+    if (donnees.kmReporteAu && jour < donnees.kmReporteAu) return false;
+    return !donnees.km.date || jour >= ajouterMois(donnees.km.date, 1);
+  }
+
   const Logique = { SCHEMA, dateValide, aujourdhui, joursEntre, ajouterJours, ajouterMois, lireEntier, lirePrix,
-    derniereFois, calculer, toutesEcheances, proposer, incoherenceKm, coutAnnee, fichierAgenda,
-    normaliser, exporter, importer, rappelSauvegarde, nouvelId };
+    derniereFois, intervalle, calculer, toutesEcheances, proposer, incoherenceKm, coutAnnee, fichierAgenda,
+    normaliser, exporter, lireSauvegarde, importer, rappelSauvegarde, rappelKm, nouvelId };
   racine.Logique = Logique;
   if (typeof module !== "undefined") module.exports = Logique;
 })(typeof self !== "undefined" ? self : globalThis);

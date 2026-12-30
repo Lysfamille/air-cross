@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Carnet de ma C3</title>
 <meta name="description" content="Le carnet d’entretien de ma voiture, sur mon téléphone.">
 <meta name="robots" content="noindex">
@@ -31,10 +31,12 @@
   <a href="#pense"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l2 2 3-4M4 16l2 2 3-4M12 7h8M12 16h8"/></svg>Pense-bête</a>
 </nav>
 <dialog id="fenetre" aria-labelledby="fenetre-titre"></dialog>
+<dialog id="visionneuse" aria-label="Document en plein écran"></dialog>
 <dialog id="question" aria-labelledby="question-titre"></dialog>
 <div id="message" role="status"></div>
 <script src="donnees.js"></script>
 <script src="logique.js"></script>
+<script src="papiers.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -10,14 +10,15 @@ const calc = (d, id, jour = JOUR) => L.calculer(d.echeances.find(e => e.id === i
 test("les échéances préremplies tombent aux dates et km demandés", () => {
   const d = neuf();
   const attendu = { vidange: ["2027-04-13", 39643], garantie: ["2027-04-17", null], ct: ["2028-04-14", null],
+    habitacle: ["2027-04-13", 39643], air: ["2030-04-13", 54643], refroidissement: ["2029-12-30", 165000],
     stellantis: ["2029-12-30", 180000], distribution: ["2032-04-13", 124643] };
   for (const [id, [date, km]] of Object.entries(attendu)) {
     const c = calc(d, id);
     assert.deepEqual([c.date, c.km], [date, km], id);
   }
-  for (const id of ["filtres", "pneus", "freins", "batterie", "liquide"]) assert.equal(calc(d, id).statut, "inconnu", id);
-  assert.equal(calc(d, "filtres").derniere.date, "2026-04-13");
-  assert.deepEqual(calc(d, "filtres").manque, ["intervalle"]);
+  for (const id of ["pneus", "freins", "batterie"]) assert.equal(calc(d, id).statut, "inconnu", id);
+  assert.match(calc(d, "vidange").derniere.note, /à confirmer/);
+  assert.match(d.echeances.find(e => e.id === "distribution").note, /kit complet : à confirmer avec Citroën.*30\/12\/2031/);
   assert.equal(calc(d, "freins").derniere, null);
 });
 
@@ -88,7 +89,12 @@ test("les échéances proposées d'après le texte restent prudentes", () => {
   assert.deepEqual(L.proposer("Contrôle technique défavorable", e), []);
   assert.deepEqual(L.proposer("Filtre à huile", e), []);
   assert.deepEqual(L.proposer("Changement du liquide de frein", e), ["liquide"]);
-  assert.deepEqual(L.proposer("Remplacement courroie de distribution, pneus", e), ["distribution", "pneus"]);
+  assert.deepEqual(L.proposer("Remplacement courroie de distribution, pneus", e), ["pneus", "distribution"].sort());
+  assert.deepEqual(L.proposer("Courroie d’accessoires", e), ["accessoires"]);
+  assert.deepEqual(L.proposer("Vidange du liquide de refroidissement", e), ["refroidissement"]);
+  assert.deepEqual(L.proposer("Contrôle du pH du liquide de refroidissement", e), ["ph"]);
+  assert.deepEqual(L.proposer("Filtre à air", e), ["air"]);
+  assert.deepEqual(L.proposer("Filtre à pollen, bougies", e).sort(), ["bougies", "habitacle"]);
 });
 
 test("coût de l'année et prix manquants", () => {
@@ -138,4 +144,78 @@ test("aucune plaque ni numéro de série dans le code", () => {
     assert.doesNotMatch(t, /\b[A-Z]{2}[- ]\d{3}[- ][A-Z]{2}\b/, f);
     assert.doesNotMatch(t, /\bVF[A-HJ-NPR-Z0-9]{15}\b/, f);
   }
+});
+
+test("réglage normal : intervalles du plan officiel, courroie de distribution inchangée", () => {
+  const d = neuf();
+  assert.equal(d.usage, "severise");
+  d.usage = "normal";
+  const attendu = { vidange: ["2027-04-13", 44643], habitacle: ["2028-04-13", 44643], air: ["2030-04-13", 64643],
+    refroidissement: ["2029-12-30", 180000], distribution: ["2032-04-13", 124643] };
+  for (const [id, r] of Object.entries(attendu)) { const c = calc(d, id); assert.deepEqual([c.date, c.km], r, id); }
+});
+
+test("« à vérifier » : aucune date de réalisation inventée, puis calcul normal une fois l'intervention ajoutée", () => {
+  const d = neuf();
+  const prevu = { accessoires: "2025-12-30", bougies: "2023-12-30", liquide: null, ph: "2023-12-30" };
+  for (const [id, p] of Object.entries(prevu)) {
+    const c = calc(d, id);
+    assert.deepEqual([c.statut, c.derniere, c.date, c.km, c.prevu], ["averifier", null, null, null, p], id);
+  }
+  d.carnet.push({ id: "x", date: "2027-04-05", km: 30000, titre: "Entretien", echeances: ["accessoires", "bougies", "liquide", "ph"] });
+  const suite = { bougies: ["2031-04-05", 60000], liquide: ["2029-04-05", null], ph: ["2028-04-05", null] };
+  for (const [id, r] of Object.entries(suite)) { const c = calc(d, id); assert.deepEqual([c.date, c.km, c.statut], [...r, "vert"], id); }
+  assert.deepEqual(calc(d, "accessoires").manque, ["intervalle"]);
+});
+
+test("conversion d'un téléphone déjà rempli : toutes les saisies sont gardées", () => {
+  const v1 = depart(JOUR);
+  v1.km = { valeur: 29111, date: "2026-12-30" };
+  v1.voiture.couleur = "Rouge vif";
+  v1.carnet[2].prix = 812.5; v1.carnet[2].garage = "Garage X";
+  v1.carnet.push({ id: "u1", date: "2026-11-02", km: 28000, titre: "Vidange, filtre à air", garage: "", prix: 99, notes: "ok", echeances: ["vidange", "filtres"] });
+  const ech = id => v1.echeances.find(e => e.id === id);
+  ech("filtres").note = "note filtres"; ech("distribution").note = "ma note"; ech("vidange").nom = "Ma vidange";
+  ech("liquide").base = { date: "2026-05-01", km: 25000, note: "" };
+  v1.echeances.push({ id: "perso", nom: "Essuie-glaces", mode: "repete", mois: 6, tousKm: null, base: null, note: "" });
+  v1.pense.push({ id: "u2", type: "Bruit", texte: "Grincement", date: JOUR, groupe: "", regle: true });
+  const d = L.normaliser(JSON.parse(JSON.stringify(v1)));
+  assert.equal(d.schema, 2);
+  assert.deepEqual(d.km, v1.km);
+  assert.equal(d.voiture.couleur, "Rouge vif");
+  assert.equal(d.voiture.huile, "5W30, norme FPW9.55535/03");
+  assert.deepEqual(d.carnet.map(({ echeances, ...e }) => e), v1.carnet.map(({ echeances, ...e }) => e));
+  assert.deepEqual(d.carnet[2].echeances, ["distribution", "pneus", "habitacle", "air"]);
+  assert.deepEqual(d.carnet[4].echeances, ["vidange", "air"]);
+  const e2 = id => d.echeances.find(e => e.id === id);
+  assert.equal(e2("filtres"), undefined);
+  assert.equal(e2("vidange").nom, "Ma vidange");
+  assert.deepEqual(e2("vidange").base, ech("vidange").base);
+  assert.equal(e2("air").note, "note filtres");
+  assert.match(e2("distribution").note, /^ma note\nCourroie seule/);
+  assert.equal(e2("perso").mois, 6);
+  assert.equal(calc(d, "liquide").date, "2028-05-01");
+  assert.equal(calc(d, "habitacle").date, "2027-04-13");
+  assert.deepEqual([calc(d, "air").date, calc(d, "air").km], ["2030-11-02", 58000]);
+  assert.equal(d.pense.length, 5);
+  assert.equal(d.pense[3].texte, "Vérifier que l’huile utilisée est bien une 5W30 FPW9.55535/03");
+  assert.deepEqual(L.normaliser(d), d, "relire ne reconvertit pas");
+});
+
+test("note sur l'huile déjà réglée : gardée, la nouvelle est ajoutée", () => {
+  const v1 = depart(JOUR); v1.pense[3].regle = true;
+  const d = L.normaliser(v1);
+  assert.equal(d.pense.length, 5);
+  assert.match(d.pense[3].texte, /^Demander/);
+  assert.equal(d.pense[4].regle, false);
+});
+
+test("relevé du kilométrage demandé une fois par mois", () => {
+  const d = neuf();
+  d.km = { valeur: 28400, date: "2027-01-31" };
+  assert.equal(L.rappelKm(d, "2027-02-27"), false);
+  assert.equal(L.rappelKm(d, "2027-02-28"), true);
+  d.kmReporteAu = "2027-03-03";
+  assert.equal(L.rappelKm(d, "2027-03-02"), false);
+  assert.equal(L.rappelKm(d, "2027-03-03"), true);
 });

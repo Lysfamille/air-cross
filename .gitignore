@@ -4,3 +4,9 @@ node_modules/
 carnet-c3-sauvegarde*
 *.ics
 *.pdf
+# jamais de photo de document dans le dépôt
+*.jpg
+*.jpeg
+*.heic
+*.HEIC
+*.webp
