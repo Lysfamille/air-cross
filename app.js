@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const L = window.Logique, P = window.Papiers;
-  const VERSION = "1.6";
+  const VERSION = "1.7";
   // Ne JAMAIS changer cette clé : c'est l'adresse des données sur le téléphone.
   const CLE = "carnet-de-ma-c3:donnees";
   const CLE_AVANT_MAJ = "carnet-de-ma-c3:avant-format-"; // copie de sécurité avant conversion
@@ -69,6 +69,7 @@
     e.mois ? (e.mois === 12 ? "tous les ans" : e.mois % 12 === 0 ? "tous les " + e.mois / 12 + " ans" : e.mois === 1 ? "tous les mois" : "tous les " + e.mois + " mois") : "",
     e.tousKm ? "tous les " + fKm(e.tousKm) : ""].filter(Boolean).join(" ou ");
   const totalAnnee = c => c.sansPrix === c.nombre ? "prix à renseigner" : fPrix(c.total);
+  const fPremier = p => [p.mois ? p.mois / 12 + "\u00a0ans" : "", p.tousKm ? fKm(p.tousKm) : ""].filter(Boolean).join(" ou ");
   const parId = (liste, id) => liste.find(x => x.id === id);
   const phrase = t => t.charAt(0).toUpperCase() + t.slice(1);
 
@@ -86,11 +87,11 @@
     const e = c.ech;
     let t = '<li class="carte">' + etat(c.statut) + "<h3>" + h(e.nom) + "</h3>";
     if (c.date || c.km != null) t += '<p class="limites">' + limites(c) + "</p>";
-    if (c.statut === "averifier") t += "<p>" + (c.prevu ? "Prévu à " + e.prevuMois / 12 + " ans, soit le <strong>" + fDate(c.prevu) + "</strong>. " : "") + "Aucune trace connue.</p>";
+    if (c.statut === "averifier") t += "<p>" + (c.prevu ? "Prévu à " + fPremier(c.premier) + ", soit au plus tard le <strong>" + fDate(c.prevu) + "</strong>. " : "") + "Aucune trace connue.</p>";
     if (c.manque.length) t += "<p>À renseigner : " + h(c.manque.join(", ")) + ".</p>";
     if (complet && e.mode === "repete") {
-      const i = fIntervalle(c);
-      if (i) t += '<p class="doux petit">' + (c.prevu ? "Ensuite, " + i : phrase(i)) + (e.intervalles ? " (entretien " + USAGES[donnees.usage].toLowerCase() + ")" : "") + "</p>";
+      const i = fIntervalle(c.suite);
+      if (i) t += '<p class="doux petit">' + (c.prevu ? "Ensuite, " + i : c.premier ? "À " + fPremier(c.premier) + ", puis " + i : phrase(i)) + (e.intervalles ? " (entretien " + USAGES[donnees.usage].toLowerCase() + ")" : "") + "</p>";
       if (c.derniere && c.derniere.source === "origine") t += '<p class="doux petit">Compté depuis la mise en circulation.</p>';
       else if (c.derniere && !c.derniere.note) t += '<p class="doux petit">Dernière fois : ' +
         [c.derniere.date ? "le " + fDate(c.derniere.date) : "", c.derniere.km != null ? "à " + fKm(c.derniere.km) : ""].filter(Boolean).join(" ") + "</p>";
@@ -210,7 +211,7 @@
       return '<section class="carte"><h2>' + h(v.modele) + '</h2><dl class="fiche">' + rang("Version", v.version) + rang("Norme", v.norme) + rang("Énergie", v.energie) + rang("Couleur", v.couleur) +
         rang("Puissance fiscale", v.puissance) + rang("Huile autorisée", v.huile) + rang("Mise en circulation", fDate(v.miseEnCirculation)) + rang("Achetée le", fDate(v.achat)) + rang("Garantie vendeur jusqu’au", fDate(v.garantie)) +
         '</dl><button class="bouton second large" data-action="voiture">Modifier</button></section>' +
-        '<section class="carte"><h2>Entretien</h2><p>Sévérisé : intervalles plus courts, conseillés notamment pour les petits trajets répétés, la ville ou la poussière.</p><div role="radiogroup" aria-label="Type d’entretien">' +
+        '<section class="carte"><h2>Entretien</h2><p>D’après Citroën, l’entretien sévérisé s’applique dès qu’une de ces conditions est remplie : petits trajets répétés de moins de 10 km avec moteur froid, conduite en ville à faible vitesse, moteur souvent au ralenti, séjour prolongé dans un pays poussiéreux.</p><div role="radiogroup" aria-label="Type d’entretien">' +
         Object.keys(USAGES).map(u => '<label class="choix"><input type="radio" name="usage" data-action="usage" data-id="' + u + '"' + (donnees.usage === u ? " checked" : "") + "><span>" + USAGES[u] + "</span></label>").join("") + "</div></section>" +
         '<section class="carte"><h2>Mes papiers</h2><p>Photos du contrôle technique, du plan d’entretien, des factures.</p><div class="actions"><button class="bouton" data-action="papier">Ajouter un document</button><a class="bouton second" href="#papiers">Voir mes papiers</a></div></section>' +
         '<section class="carte"><h2>Sauvegarde</h2><p>Les données sont uniquement sur ce téléphone. Un fichier de sauvegarde permet de les retrouver, photos comprises, si le téléphone est perdu ou changé.</p>' +
@@ -371,7 +372,7 @@
       champ("nom", "Nom", e.nom) +
       '<fieldset><legend>Type d’échéance</legend><label class="choix"><input type="radio" name="mode" value="repete"' + (e.mode === "repete" ? " checked" : "") + '><span>Entretien qui revient régulièrement</span></label><label class="choix"><input type="radio" name="mode" value="fixe"' + (e.mode === "fixe" ? " checked" : "") + "><span>Date ou kilométrage fixe</span></label></fieldset>" +
       '<div data-mode="repete"><div class="duo">' + champ("mois", "Tous les… mois", iv.mois, { mode: "numeric", aide: "12 pour un an." }) + champ("tousKm", "Tous les… km", iv.tousKm, { mode: "numeric" }) + "</div>" +
-      '<p class="aide">' + (e.intervalles ? "Intervalle pour l’entretien " + USAGES[donnees.usage].toLowerCase() + ". L’autre réglage garde le sien." : "Les intervalles conseillés sont dans le carnet d’entretien Citroën ; le garagiste peut aussi les donner.") + "</p>" +
+      '<p class="aide">' + (e.intervalles ? "Intervalle pour l’entretien " + USAGES[donnees.usage].toLowerCase() + (e.premier ? ", après le premier remplacement ou contrôle" : "") + ". L’autre réglage garde le sien." : "Les intervalles conseillés sont dans le carnet d’entretien Citroën ; le garagiste peut aussi les donner.") + "</p>" +
       "<fieldset><legend>Dernière fois, si elle n’est pas dans le carnet</legend>" + (enCarnet ? '<p class="aide">D’après le carnet : le ' + fDate(enCarnet.date) + (enCarnet.km != null ? " à " + fKm(enCarnet.km) : "") + ".</p>" : "") +
       '<div class="duo">' + champ("baseDate", "Date", b.date, { type: "date", max: jour() }) + champ("baseKm", "Kilométrage", b.km, { mode: "numeric" }) + "</div>" + champ("baseNote", "Précision", b.note, { aide: "Par exemple « à confirmer »." }) + "</fieldset></div>" +
       '<div data-mode="fixe"><div class="duo">' + champ("date", "Date limite", e.date, { type: "date" }) + champ("km", "Kilométrage limite", e.km, { mode: "numeric" }) + "</div></div>" +

@@ -2,7 +2,7 @@
    Aucun affichage ici : ce fichier est vérifié par tests/logique.test.js */
 (function (racine) {
   "use strict";
-  const SCHEMA = 2;
+  const SCHEMA = 3;
   const ORANGE_JOURS = 60, ORANGE_KM = 1000, RAPPEL_JOURS = 30;
 
   // ---------- Dates (toujours au format AAAA-MM-JJ) ----------
@@ -64,7 +64,9 @@
 
   function calculer(ech, donnees, jour) {
     let date = null, km = null, derniere = null, prevu = null, aVerifier = false;
-    const { mois, tousKm } = intervalle(ech, donnees.usage);
+    let { mois, tousKm } = intervalle(ech, donnees.usage);
+    // Certaines pièces ont une première limite différente de la suite (« 6 ans, puis tous les 12 ans »).
+    let premier = ech.premier ? ech.premier[donnees.usage] : null;
     const manque = [];
     if (ech.mode === "fixe") {
       date = ech.date || null;
@@ -73,7 +75,10 @@
     } else {
       derniere = derniereFois(ech, donnees.carnet, donnees.voiture);
       aVerifier = !derniere && ech.sansTrace === true;
-      if (aVerifier && ech.prevuMois && donnees.voiture.miseEnCirculation) prevu = ajouterMois(donnees.voiture.miseEnCirculation, ech.prevuMois);
+      if (derniere && derniere.source !== "origine") premier = null;
+      if (derniere && premier) ({ mois, tousKm } = premier);
+      if (aVerifier && !premier && ech.prevuMois) premier = { mois: ech.prevuMois, tousKm: null };
+      if (aVerifier && premier && donnees.voiture.miseEnCirculation) prevu = ajouterMois(donnees.voiture.miseEnCirculation, premier.mois);
       if (!derniere && !aVerifier) manque.push("dernière intervention");
       if (!mois && !tousKm && !aVerifier) manque.push("intervalle");
       if (derniere && mois) {
@@ -98,7 +103,7 @@
     const urgence = statut === "inconnu" || aVerifier ? Infinity : Math.min(
       jours === null ? Infinity : jours / ORANGE_JOURS,
       resteKm === null ? Infinity : resteKm / ORANGE_KM);
-    return { ech, date, km, mois, tousKm, derniere, prevu, manque, jours, resteKm, statut, urgence };
+    return { ech, date, km, suite: intervalle(ech, donnees.usage), premier, derniere, prevu, manque, jours, resteKm, statut, urgence };
   }
 
   function toutesEcheances(donnees, jour) {
@@ -116,6 +121,8 @@
     habitacle: t => /filtres?\b.*(pollen|habitacle)/.test(t),
     air: t => /filtres?\b.*\bair\b/.test(t),
     bougies: t => /bougies?/.test(t) && !/controle/.test(t),
+    kitdistribution: t => /\bkit\b.*distribution/.test(t) && !/controle/.test(t),
+    kitaccessoires: t => /\bkit\b.*accessoires?/.test(t) && !/controle/.test(t),
     accessoires: t => /courroies? .*accessoires?/.test(t) && !/controle/.test(t),
     refroidissement: t => /liquide de refroidissement/.test(t) && !/\bph\b|controle|niveau|appoint/.test(t),
     ph: t => /\bph\b/.test(t),
@@ -240,6 +247,29 @@
     return { ...d, usage: "severise", echeances, carnet, pense, voiture: { ...d.voiture, huile: d.voiture.huile || "5W30, norme FPW9.55535/03" } };
   }
 
+  /* Format 3 : compléments relevés sur le plan d'entretien Citroën remis à l'achat
+     (première limite puis suite, et kits de courroie). Le reste était déjà conforme. */
+  const PLAN_COMPLEMENTS = [
+    { id: "accessoires", nom: "Courroie d’accessoires", sansTrace: true,
+      premier: double(inter(72, 100000), inter(72, 105000)), intervalles: double(inter(144, 200000), inter(144, 210000)) },
+    { id: "ph", nom: "Contrôle du pH du liquide de refroidissement", sansTrace: true,
+      premier: double(inter(48, 120000), inter(48, 120000)), intervalles: double(inter(12, 20000), inter(12, 15000)) },
+    { id: "kitdistribution", nom: "Kit de courroie de distribution", origine: true,
+      premier: double(inter(144, 200000), inter(144, 210000)), intervalles: double(inter(null, 200000), inter(null, 210000)) },
+    { id: "kitaccessoires", nom: "Kit de courroie d’accessoires", origine: true,
+      premier: double(inter(144, 200000), inter(144, 210000)), intervalles: double(inter(null, 200000), inter(null, 210000)) }
+  ];
+  function versFormat3(d) {
+    const vide = { mode: "repete", mois: null, tousKm: null, date: null, km: null, base: null, note: "", veille: false };
+    const echeances = [...d.echeances];
+    for (const p of PLAN_COMPLEMENTS) {
+      const i = echeances.findIndex(e => e.id === p.id);
+      if (i < 0) echeances.push({ ...vide, ...p });
+      else echeances[i] = { ...echeances[i], ...p, nom: echeances[i].nom || p.nom };
+    }
+    return { ...d, echeances };
+  }
+
   /* Remet des données (téléphone ou sauvegarde) en ordre, sans jamais jeter une ligne.
      C'est ici que de futures versions ajouteront leurs conversions de schéma. */
   function normaliser(brut) {
@@ -272,12 +302,14 @@
       echeances: brut.echeances.map(e => ({ ...e, id: texte(e.id) || nouvelId(), nom: texte(e.nom),
         mode: e.mode === "fixe" ? "fixe" : "repete", mois: nombre(e.mois), tousKm: nombre(e.tousKm),
         date: dateOuNull(e.date), km: nombre(e.km), note: texte(e.note), veille: e.veille === true,
+        ...(objet(e.premier) ? { premier: { normal: lireIntervalle(e.premier.normal), severise: lireIntervalle(e.premier.severise) } } : {}),
         ...(objet(e.intervalles) ? { intervalles: { normal: lireIntervalle(e.intervalles.normal), severise: lireIntervalle(e.intervalles.severise) } } : {}),
         base: objet(e.base) ? { date: dateOuNull(e.base.date), km: nombre(e.base.km), note: texte(e.base.note) } : null })),
       pense: brut.pense.map(p => ({ ...p, id: texte(p.id) || nouvelId(), type: texte(p.type), texte: texte(p.texte),
         date: dateOuNull(p.date), groupe: texte(p.groupe), regle: p.regle === true }))
     };
-    return brut.schema < 2 ? versFormat2(propre) : propre;
+    const v2 = brut.schema < 2 ? versFormat2(propre) : propre;
+    return brut.schema < 3 ? versFormat3(v2) : v2;
   }
   const exporter = (donnees) => JSON.stringify({ application: "carnet-de-ma-c3", ...donnees }, null, 2);
   /* Renvoie { donnees, papiers } ; papiers est absent des anciennes sauvegardes. */

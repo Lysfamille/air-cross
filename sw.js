@@ -2,7 +2,7 @@
    Ne touche JAMAIS aux données du carnet (localStorage) ni aux photos (IndexedDB).
    À chaque modification de l'appli : changer le numéro ci-dessous. */
 const PREFIXE = "carnet-de-ma-c3-appli-";
-const CACHE = PREFIXE + "8";
+const CACHE = PREFIXE + "9";
 const FICHIERS = ["./", "index.html", "style.css", "donnees.js", "logique.js", "papiers.js", "app.js", "manifest.webmanifest",
   "icones/logo.svg", "icones/icone-32.png", "icones/icone-180.png", "icones/icone-192.png", "icones/icone-512.png", "icones/icone-masque-512.png", "icones/fleche.svg"];
 
