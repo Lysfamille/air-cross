@@ -2,7 +2,7 @@
    Aucun affichage ici : ce fichier est vérifié par tests/logique.test.js */
 (function (racine) {
   "use strict";
-  const SCHEMA = 3;
+  const SCHEMA = 4;
   const ORANGE_JOURS = 60, ORANGE_KM = 1000, RAPPEL_JOURS = 30;
 
   // ---------- Dates (toujours au format AAAA-MM-JJ) ----------
@@ -270,6 +270,24 @@
     return { ...d, echeances };
   }
 
+  /* Format 4 : vidange du 13/04/2026 confirmée par la propriétaire, et passage en entretien normal.
+     Fait une seule fois : le réglage peut ensuite être changé librement. */
+  function versFormat4(d) {
+    const JOUR_VIDANGE = "2026-04-13";
+    const duJour = d.carnet.filter(e => e.date === JOUR_VIDANGE);
+    const cible = duJour.find(e => e.echeances.includes("vidange")) || duJour.find(e => /vidange/i.test(e.titre)) ||
+      duJour.find(e => e.echeances.includes("distribution")) || duJour[0];
+    const carnet = d.carnet.map(e => e !== cible ? e : { ...e,
+      titre: /vidange/i.test(e.titre) ? e.titre : "Vidange, " + e.titre.charAt(0).toLowerCase() + e.titre.slice(1),
+      km: e.km == null ? 24643 : e.km,
+      echeances: e.echeances.includes("vidange") ? e.echeances : ["vidange", ...e.echeances] });
+    const echeances = d.echeances.map(e => {
+      if (e.id !== "vidange" || !e.base || e.base.date !== JOUR_VIDANGE) return e;
+      return { ...e, base: cible ? null : { ...e.base, note: "" } };
+    });
+    return { ...d, usage: "normal", carnet, echeances };
+  }
+
   /* Remet des données (téléphone ou sauvegarde) en ordre, sans jamais jeter une ligne.
      C'est ici que de futures versions ajouteront leurs conversions de schéma. */
   function normaliser(brut) {
@@ -309,7 +327,8 @@
         date: dateOuNull(p.date), groupe: texte(p.groupe), regle: p.regle === true }))
     };
     const v2 = brut.schema < 2 ? versFormat2(propre) : propre;
-    return brut.schema < 3 ? versFormat3(v2) : v2;
+    const v3 = brut.schema < 3 ? versFormat3(v2) : v2;
+    return brut.schema < 4 ? versFormat4(v3) : v3;
   }
   const exporter = (donnees) => JSON.stringify({ application: "carnet-de-ma-c3", ...donnees }, null, 2);
   /* Renvoie { donnees, papiers } ; papiers est absent des anciennes sauvegardes. */

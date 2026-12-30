@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const L = window.Logique, P = window.Papiers;
-  const VERSION = "1.7";
+  const VERSION = "1.8";
   // Ne JAMAIS changer cette clé : c'est l'adresse des données sur le téléphone.
   const CLE = "carnet-de-ma-c3:donnees";
   const CLE_AVANT_MAJ = "carnet-de-ma-c3:avant-format-"; // copie de sécurité avant conversion

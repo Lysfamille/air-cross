@@ -1,7 +1,7 @@
 /* Données de départ : utilisées UNE SEULE FOIS, à la toute première ouverture.
    Ensuite, seules les données enregistrées sur le téléphone comptent.
-   Elles sont au format 1 : logique.js (fonction versFormat2) y ajoute aussitôt le plan
-   d'entretien officiel, exactement comme sur un téléphone déjà rempli.
+   Elles sont au format 1 : logique.js (fonctions versFormat…) y ajoute aussitôt le plan
+   d'entretien officiel et la vidange confirmée, exactement comme sur un téléphone déjà rempli.
    Ne jamais écrire ici de plaque, de numéro de série ni de facture. */
 (function (racine) {
   "use strict";
