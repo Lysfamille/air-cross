@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Carnet de ma C3</title>
+<meta name="description" content="Le carnet d’entretien de ma voiture, sur mon téléphone.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#c8322b">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-title" content="Ma C3">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icones/icone-32.png" sizes="32x32">
+<link rel="icon" href="icones/icone-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="icones/icone-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="haut">
+  <img id="logo" src="icones/logo.svg" alt="" width="46" height="46">
+  <h1 id="titre" tabindex="-1">Carnet de ma C3</h1>
+  <a class="lien-voiture" href="#voiture">Ma voiture</a>
+</header>
+<div id="bandeaux" aria-live="polite"></div>
+<main id="ecran"><noscript>Cette appli a besoin de JavaScript pour fonctionner.</noscript></main>
+<nav class="bas" aria-label="Écrans">
+  <a href="#accueil"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Accueil</a>
+  <a href="#carnet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h13v18H6zM6 3v18M10 8h5M10 12h5"/></svg>Carnet</a>
+  <a href="#echeances"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg>Échéances</a>
+  <a href="#pense"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l2 2 3-4M4 16l2 2 3-4M12 7h8M12 16h8"/></svg>Pense-bête</a>
+</nav>
+<dialog id="fenetre" aria-labelledby="fenetre-titre"></dialog>
+<dialog id="question" aria-labelledby="question-titre"></dialog>
+<div id="message" role="status"></div>
+<script src="donnees.js"></script>
+<script src="logique.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
